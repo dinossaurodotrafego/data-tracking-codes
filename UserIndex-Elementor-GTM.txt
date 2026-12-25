@@ -1,0 +1,78 @@
+<script>
+(function() {
+
+  var whatsappURLPatterns = ["api.whatsapp.com", "wa.me", "web.whatsapp.com", "chat.whatsapp.com"];
+
+  // Valor da variável user index injetado via GTM
+  var userIndex = '{{user-consulta-user_index}}'; // será substituído pelo valor real
+  var protocoloAtendimento = userIndex || '';
+
+  document.querySelectorAll('a').forEach(function(el) {
+    if (whatsappURLPatterns.some(function(pattern) { return el.href.indexOf(pattern) !== -1; })) {
+      var elURL = new URL(el.href);
+      var textParam = elURL.searchParams.get('text') || '';
+
+      // Adiciona o protocolo de atendimento se houver
+      if (protocoloAtendimento) {
+        textParam += ' Protocolo de atendimento: ' + protocoloAtendimento;
+      }
+
+      // Reconstrói a URL
+      var base = elURL.origin + elURL.pathname;
+      var searchParams = new URLSearchParams(elURL.search);
+      searchParams.delete('text'); // Remove o parâmetro 'text' existente
+      var otherParams = searchParams.toString();
+      var separator = otherParams ? '&' : '';
+      var newHref = base + '?' + otherParams + separator + 'text=' + encodeURIComponent(textParam);
+
+      el.setAttribute('href', newHref);
+    }
+  });
+
+  // Elementor Pro: atende formulários da página e de popups abertas depois.
+  function vincularFormulariosElementor() {
+    if (!window.jQuery) return;
+
+    // Após o envio bem-sucedido, altera somente o destino do WhatsApp.
+    // O próprio Elementor continua responsável pelo redirecionamento.
+    window.jQuery(document).on('submit_success', 'form.elementor-form', function(evento, resposta) {
+      var dados = resposta && resposta.data;
+      if (!dados || typeof dados.redirect_url !== 'string' || !dados.redirect_url) return;
+      if (!protocoloAtendimento || protocoloAtendimento === 'undefined' || protocoloAtendimento === 'null') return;
+
+      var elURL;
+      try {
+        elURL = new URL(dados.redirect_url, document.baseURI);
+      } catch (erro) {
+        return;
+      }
+      if (whatsappURLPatterns.indexOf(elURL.hostname) === -1) return;
+      if (elURL.protocol !== 'https:' && elURL.protocol !== 'http:') return;
+
+      // Usa o protocolo já fornecido pela variável original do GTM.
+      var textParam = elURL.searchParams.get('text') || '';
+      var protocolo = 'Protocolo de atendimento: ' + protocoloAtendimento;
+      if (textParam.indexOf(protocolo) !== -1) return;
+      textParam += (textParam ? ' ' : '') + protocolo;
+
+      // Reconstrói a URL preservando os demais parâmetros e o fragmento.
+      // A mensagem usa encodeURIComponent para representar espaços por %20.
+      var base = elURL.origin + elURL.pathname;
+      var searchParams = new URLSearchParams(elURL.search);
+      searchParams.delete('text');
+      var otherParams = searchParams.toString();
+      var separator = otherParams ? '&' : '';
+      var newHref = base + '?' + otherParams + separator + 'text=' + encodeURIComponent(textParam);
+      dados.redirect_url = newHref + elURL.hash;
+    });
+  }
+
+  // Se a tag executar antes do jQuery, aguarda o carregamento da página.
+  if (window.jQuery) {
+    vincularFormulariosElementor();
+  } else {
+    window.addEventListener('load', vincularFormulariosElementor);
+  }
+
+})();
+</script>
